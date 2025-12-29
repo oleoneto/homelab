@@ -1,0 +1,181 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: home
+  name: &name blog
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: blog
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  selector:
+    <<: *labels
+  ports: [{ name: *name, targetPort: *name, port: 8051 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: home
+  name: &name blog
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: blog
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: HTTP
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    # This annotation can be used to expose this resource to the public internet.
+    # The field spec.ingressClassName needs to be set to tailscale
+    #
+    # tailscale.com/funnel: "true"
+    cert-manager.io/issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: &host blog.llippi.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: *name, port: { name: *name } }
+  tls:
+    - hosts: [*host]
+      secretName: llippi-com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: home
+  name: &name blog
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: blog
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      <<: *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 50%
+  template:
+    metadata:
+      labels:
+       <<: *labels
+    spec:
+      containers:
+        - name: *name
+          image: ghost:5-alpine
+          ports:
+            - containerPort: 2368
+              protocol: TCP
+              name: *name
+          startupProbe:
+            exec:
+              command:
+                - ls
+                - /var/lib/ghost/config.production.json
+            failureThreshold: 3
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: ghost-content
+              mountPath: /var/lib/ghost/content
+            - name: ghost-config
+              mountPath: /var/lib/ghost/config.production.json
+              subPath: config.production.json
+              readOnly: true
+          envFrom:
+            - secretRef:
+                name: ghost-connection
+          env:
+            - name: url
+              value: https://blog.ekletik.com
+            - name: database__connection__client
+              value: mysql
+      restartPolicy: Always
+      volumes:
+        - name: ghost-config
+          configMap:
+            name: *name
+            items:
+              - key: mail
+                path: config.production.json
+        - name: ghost-content
+          persistentVolumeClaim: { claimName: blog-claim }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: blog-claim
+  namespace: home
+  labels:
+    app.kubernetes.io/name: blog
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: blog
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests: { storage: 500Mi }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: &name blog
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: blog
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+data:
+  mail: |
+    {
+      "url": "http://localhost:2368",
+      "server": {
+        "port": 2368,
+        "host": "::"
+      },
+      "mail": {
+        "transport": "SMTP",
+        "from": "'llippi' <postmaster@llippi.com>",
+        "options": {
+          "service": "Mailpit",
+          "host": "mail.home.svc.cluster.local",
+          "port": "1025",
+          "secure": false,
+          "auth": {
+            "user": "postmaster@llippi.com",
+            "pass": "1234567890"
+          }
+        }
+      },
+      "logging": {
+        "transports": [
+          "file",
+          "stdout"
+        ]
+      },
+      "process": "systemd",
+      "security": {
+        "staffDeviceVerification": false
+      },
+      "paths": {
+        "contentPath": "/var/lib/ghost/content"
+      }
+    }

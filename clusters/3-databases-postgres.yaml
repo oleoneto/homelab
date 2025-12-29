@@ -1,0 +1,44 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: &name postgres
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: database
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.4
+  instances: 3
+  primaryUpdateStrategy: unsupervised
+  storage:
+    size: 5Gi
+  enablePDB: true
+  primaryUpdateMethod: switchover
+  monitoring:
+    enablePodMonitor: true
+  postgresql:
+    parameters:
+      max_connections: "200"
+      max_wal_size: "1GB"
+      huge_pages: "off"
+  managed:
+    roles:
+      - name: cluster
+        login: true
+        replication: true
+  bootstrap:
+    initdb:
+      database: postgres
+      owner: cluster-operator
+      postInitSQL:
+        - CREATE EXTENSION pgcrypto;
+      postInitApplicationSQL:
+        - CREATE DATABASE ekletik;
+        - CREATE DATABASE karakeep;
+        - CREATE DATABASE maybe;
+        - CREATE DATABASE n8n;
+        - CREATE DATABASE paperless;
+        - CREATE DATABASE pdf;
+        - CREATE DATABASE pocket;

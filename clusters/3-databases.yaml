@@ -1,0 +1,53 @@
+# Homelab: Databases
+
+repositories:
+  # Postgres Operator
+  - { name: cnpg, url: https://cloudnative-pg.github.io/charts }
+  # MariaDB Operator
+  - { name: mariadb, url: https://mariadb-operator.github.io/mariadb-operator }
+  # MongoDB Operator
+  - { name: mongodb, url: https://mongodb.github.io/helm-charts }
+  # MySQL Operator
+  - { name: mysql, url: https://mysql.github.io/mysql-operator }
+  # Redis Operator
+  - { name: ot-containers, url: https://ot-container-kit.github.io/helm-charts }
+
+releases:
+  - name: cnpg
+    chart: cnpg/cloudnative-pg
+    namespace: sys-cnpg
+    version: 0.26.1
+    # It is possible to limit the operator's capabilities to solely the namespace in which it has been installed.
+    # With this restriction, the cluster-level permissions required by the operator will be substantially reduced,
+    # and the security profile of the installation will be enhanced.
+    set:
+      - { name: config.clusterWide, value: true }
+  #      - name: commonAnnotations
+  #        values:
+  #          - "tailscale.com/expose: true"
+
+  - name: mariadb-crds
+    chart: mariadb/mariadb-operator-crds
+    namespace: sys-mariadb
+    version: 25.10.2
+
+  - name: mariadb
+    chart: mariadb/mariadb-operator
+    namespace: sys-mariadb
+    version: 25.10.2
+
+  - name: mongodb
+    chart: mongodb/community-operator
+    namespace: sys-mongodb
+    version: 0.13.0
+    set:
+      - { name: operator.name, value: &dbname mongodb-operator }
+      - { name: operator.deploymentName, value: *dbname }
+      - { name: database.name, value: mongodb-database }
+      - { name: community-operator-crds.enabled, value: true }
+
+  - name: redis
+    chart: ot-containers/redis-operator
+    namespace: sys-redis
+    version: 0.22.2
+    set: [{ name: issuer.create, value: false }]

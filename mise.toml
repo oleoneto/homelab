@@ -1,0 +1,11 @@
+[env]
+# HOSTNAME = "abc"
+
+[tasks.echo]
+description = "Example task"
+run = "echo $TERM : $LOGNAME : $PWD"
+hide = true
+
+
+[tasks.install-kind]
+run = "go install sigs.k8s.io/kind@v0.30.0"

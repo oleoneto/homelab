@@ -1,0 +1,8 @@
+*.env
+env/
+tmp2/
+backup/
+*.zip
+.idea/
+.ignore/
+**/helmfiles/parsed/

@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: home
+  name: &name pdf
+spec:
+  selector:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  ports: [{ name: *name, targetPort: *name, port: 9373 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: home
+  name: &name pdf
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations: &annotations
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: &host pdf.llippi.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: *name, port: { name: *name } }
+  tls:
+    - hosts: [*host]
+      secretName: llippi-com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &name pdf
+  annotations: &annotations {}
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: *name
+      app.kubernetes.io/stack: frontend
+      app.kubernetes.io/category: productivity
+      app.kubernetes.io/env: live
+      app.kubernetes.io/visibility: private
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        <<: *annotations
+      labels:
+        <<: *labels
+    spec:
+      containers:
+        - name: *name
+          image: frooodle/s-pdf:0.46.1
+          ports:
+            - containerPort: &port 8080
+              name: *name
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /api/v1/info/status
+              port: *port
+            successThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /api/v1/info/status
+              port: *port
+            successThreshold: 1
+          env:
+            - name: DOCKER_ENABLE_SECURITY
+              value: "false"
+          volumeMounts:
+            - name: pdf-claim0
+              mountPath: /configs
+            - name: pdf-claim1
+              mountPath: /usr/share/tesseract-ocr/5/tessdata
+      hostname: pdf
+      restartPolicy: Always
+      volumes:
+        - name: pdf-claim0
+          persistentVolumeClaim: { claimName: pdf-claim0 }
+        - name: pdf-claim1
+          persistentVolumeClaim: { claimName: pdf-claim1 }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pdf-claim0
+  labels: &labels
+    app.kubernetes.io/name: &name pdf
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 100Mi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pdf-claim1
+  labels: &labels
+    app.kubernetes.io/name: &name pdf
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 100Mi } }

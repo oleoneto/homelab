@@ -1,0 +1,162 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: &name bookmarks
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  selector:
+    <<: *name
+  ports:
+    - name: "3000"
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &name bookmarks
+  namespace: home
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      <<: *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 100%
+      maxUnavailable: 0%
+  template:
+    metadata:
+      labels:
+        <<: *labels
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/karakeep-app/karakeep:0.24.1
+          ports:
+            - containerPort: 3000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: *name
+            - secretRef:
+                name: *name
+          volumeMounts:
+            - mountPath: /data
+              name: *name
+        - name: search
+          image: getmeili/meilisearch:v1.13.3
+          envFrom:
+            - configMapRef:
+                name: bookmarks
+            - secretRef:
+                name: bookmarks
+          volumeMounts:
+            - { mountPath: /meili_data, name: search }
+        - name: chrome
+          image: gcr.io/zenika-hub/alpine-chrome:123
+          args:
+            - --no-sandbox
+            - --disable-gpu
+            - --disable-dev-shm-usage
+            - --remote-debugging-address=0.0.0.0
+            - --remote-debugging-port=9222
+            - --hide-scrollbars
+      volumes:
+        - name: *name
+          persistentVolumeClaim: { claimName: *name }
+        - name: search
+          persistentVolumeClaim: { claimName: bookmarks-search }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: &name bookmarks
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+data:
+  PAPERLESS_OCR_LANGUAGE: eng
+  PAPERLESS_OCR_LANGUAGES: por
+  PAPERLESS_TIME_ZONE: America/Sao_Paulo
+  USERMAP_GID: "1000"
+  USERMAP_UID: "1000"
+  BROWSER_WEB_URL: http://chrome:9222
+  DATA_DIR: /data
+  MEILI_ADDR: http://127.0.0.1:7700
+  MEILI_MASTER_KEY: "[generate with <openssl rand -base64 36>]"
+  NEXTAUTH_SECRET: "[generate with <openssl rand -base64 36>]"
+  NEXTAUTH_URL: http://localhost:3000
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: &name bookmarks
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+data:
+  FTLCONF_webserver_api_password: "$KARAKEEP_WEB_API_PASSWORD"
+  PAPERLESS_SECRET_KEY: "$KARAKEEP_PAPERLESS_SECRET_KEY"
+  POSTGRES_DB: "$KARAKEEP_POSTGRES_DB"
+  POSTGRES_PASSWORD: "$KARAKEEP_POSTGRES_PASSWORD"
+  POSTGRES_USER: "$KARAKEEP_POSTGRES_USER"
+  TS_AUTHKEY: "$KARAKEEP_TS_AUTHKEY"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: search
+  namespace: home
+  labels:
+    app.kubernetes.io/name: bookmarks
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: &name bookmarks
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: bookmarks-manager
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: public
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi

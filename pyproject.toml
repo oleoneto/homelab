@@ -1,0 +1,28 @@
+[project]
+name = "kubeneto"
+version = "0.1.0"
+description = "Kubernetes homelab by Leo Neto"
+authors = [{ name = "Leo Neto", email = "leo@ekletik.com" }]
+license = { text = "BSD-3-Clause" }
+#readme = "README.md"
+requires-python = ">=3.9,<4"
+dependencies = [
+  "python-dotenv (>=1)",
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+
+[tool.poetry.group.test.dependencies]
+coverage = ">=2.7"
+inflection = "^0.5.1"
+jinja2 = "^3.1.6"
+pytest = "^8.4.1"
+qrcode = "<=9"
+rich = "^14.1.0"
+
+[tool.poetry]
+package-mode = false

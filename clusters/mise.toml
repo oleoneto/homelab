@@ -1,0 +1,110 @@
+[tasks.bundle]
+description = "Install Brew dependencies"
+run = "brew bundle -f Brewfile"
+
+[tasks.create-cluster]
+description = "Create Cluster"
+run = [
+    "envsubst < 0-cluster.yaml | kind create cluster --config=-",
+    "envsubst < 0-cluster-namespaces.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+    "envsubst < 0-cluster-roles.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+    "envsubst < 0-cluster-secrets.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-"
+]
+
+[tasks.networking]
+description = "Sync Network Configuration"
+run = [
+    "envsubst < 1-networking.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-",
+    "envsubst < 1-networking-tls.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+]
+
+[tasks.databases]
+description = "Sync Database Configuration"
+run = [
+    "envsubst < 3-databases.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-",
+    "envsubst < 3-databases-mariadb.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+    "envsubst < 3-databases-mongodb.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+    "envsubst < 3-databases-postgres.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+    "envsubst < 3-databases-secrets.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-",
+]
+
+[tasks.storage]
+description = "Sync Storage Configuration"
+run = "envsubst < 2-storage.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-"
+
+[tasks.observability]
+description = "Sync Observability Configuration"
+run = "envsubst < 4-observability.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-"
+
+[tasks.miscellaneous]
+description = "Sync Miscellaneous Configuration"
+run = [
+    "envsubst < 5-miscellaneous.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-",
+
+    # RabbitMQ
+    'kubectl apply -f "https://github.com/rabbitmq/cluster-operator/releases/latest/download/cluster-operator.yml"',
+]
+
+[tasks.secrets]
+description = "Sync Secrets Configuration"
+run = [
+  "envsubst < 6-secrets.yaml | helmfile sync --kube-context=$KUBE_CONTEXT -f=-",
+  "envsubst < 6-secrets-apps.yaml | kubectl apply --context=$KUBE_CONTEXT -f=-"
+]
+
+[tasks.sync]
+description = "Sync Helmfiles"
+depends = [ "networking", "databases", "secrets" ]
+run = []
+
+[tasks.csr]
+description = "Create a new certificate signing request"
+usage = '''
+arg "<subject>" help="The name to be used in the generated files (also the subject in the certificate's CN, if no username is specified)"
+flag "--size <size>" help="Private key size" default="3072"
+'''
+run = [
+        'echo "Generate a new private key ${usage_subject}.key"',
+        "openssl genrsa -out ${usage_subject}.key ${size}",
+
+        'echo "Create a Certificate Signing Request (CSR) using the generated ${usage_subject}.key"',
+        'openssl req -new -key ${usage_subject}.key -out ${usage_subject}.csr -subj "/CN=${usage_subject}"',
+
+        # '''echo "Encode the contents of ${usage_subject}.csr"''',
+        # '''cat ${usage_subject}.csr | base64 | tr -d "\n" > ${usage_subject}-encoded.csr''',
+
+        'echo "Create a CSR resource in Kubernetes"',
+      '''cat <<EOF | kubectl apply -f=-
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: ${usage_subject}
+spec:
+  groups:
+    - authenticated
+  usages:
+    - client auth
+  expirationSeconds: 86400
+  signerName: kubernetes.io/kube-apiserver-client
+  request: $(cat ${usage_subject}.csr | base64 | tr -d "\n")
+EOF
+''',
+
+  'echo "Approve the CSR resource in Kubernetes"',
+  "kubectl get csr/${usage_subject}",
+  "kubectl certificate approve ${usage_subject}",
+
+  'echo "Retrieve the issued certificate from the CSR resource"',
+  "kubectl get csr/${usage_subject} -o jsonpath='{.status.certificate}' | base64 -d > ${usage_subject}.cert",
+
+  'echo "Configure the certificate into kubeconfig"',
+  "kubectl config set-credentials ${usage_subject} --client-key=${usage_subject}.key --client-certificate=${usage_subject}.cert --embed-certs=true",
+
+  'echo "Test if the certificate works"',
+  "kubectl auth whoami --user=${usage_subject}"
+]
+
+[tasks.hello]
+description = "Cluster Management"
+run = "echo $TERM : $LOGNAME : $PWD"
+hide = true

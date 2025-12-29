@@ -1,0 +1,123 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: home
+  name: &name n8n
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations: &annotations
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: &host workflows.llippi.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: *name, port: { name: *name } }
+  tls:
+    - hosts: [*host]
+      secretName: llippi-com
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: home
+  name: &name n8n
+spec:
+  selector:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  ports: [{ name: *name, targetPort: http, port: 9340 }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: home
+  labels: {}
+  name: n8n-claim0
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 100Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: home
+  name: &name n8n
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: productivity
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations: &annotations {}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      << : *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+  template:
+    metadata:
+      annotations:
+        << : *annotations
+      labels:
+        << : *labels
+    spec:
+      containers:
+        - name: n8n
+          image: docker.n8n.io/n8nio/n8n
+          ports:
+            - containerPort: &port 5678
+              name: http
+          readinessProbe:
+            httpGet:
+              port: *port
+              path: /healthz
+          livenessProbe:
+            httpGet:
+              port: *port
+              path: /healthz
+          env:
+            - { name: N8N_SECURE_COOKIE, value: "false" }
+            - { name: TZ, value: America/New_York }
+            - { name: DB_TYPE, value: postgresdb }
+            - { name: DB_POSTGRESDB_HOST, value: pg-cluster-rw.home.svc.cluster.local }
+            - { name: DB_POSTGRESDB_PORT, value: "5432" }
+            - { name: DB_POSTGRESDB_USER, value: n8n }
+            - { name: DB_POSTGRESDB_DATABASE, value: n8n }
+            - name: DB_POSTGRESDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: n8n
+                  key: DB_PASSWORD
+          volumeMounts:
+            - mountPath: /home/node/.n8n
+              name: n8n-claim0
+      restartPolicy: Always
+      volumes:
+        - name: n8n-claim0
+          persistentVolumeClaim:
+            claimName: n8n-claim0
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  namespace: home
+  name: n8n
+data:
+  DB_PASSWORD: $N8N_DB_PASSWORD
+  DB_USER: $N8N_DB_USER

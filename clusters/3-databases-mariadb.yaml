@@ -1,0 +1,105 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: mariadb
+  namespace: sys-mariadb
+spec:
+  imagePullPolicy: IfNotPresent
+  rootPasswordSecretKeyRef:
+    name: mariadb
+    key: ROOT_PASSWORD
+  database: mariadb
+  port: 3306
+  storage: { size: 1Gi }
+  metrics: { enabled: true }
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 300m, memory: 512Mi }
+  myCnf: |
+    [mariadb]
+    bind-address=0.0.0.0
+    default_storage_engine=InnoDB
+    binlog_format=row
+    innodb_autoinc_lock_mode=2
+    innodb_buffer_pool_size=1024M
+    max_allowed_packet=256M
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: ghost-database
+  namespace: home
+  labels:
+    app.kubernetes.io/name: ghost
+spec:
+  mariaDbRef: { name: mariadb, namespace: sys-mariadb }
+  characterSet: utf8mb4
+  collate: uca1400_ai_ci
+  name: ghost
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: ghost-user
+  namespace: home
+  labels:
+    app.kubernetes.io/name: ghost
+spec:
+  mariaDbRef: { name: mariadb, namespace: sys-mariadb }
+  maxUserConnections: 20
+  passwordSecretKeyRef:
+    name: ghost-user
+    key: PASSWORD
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: ghost-grant
+  namespace: home
+  labels:
+    app.kubernetes.io/name: ghost
+spec:
+  mariaDbRef: { name: mariadb, namespace: sys-mariadb }
+  username: ghost-user
+  cleanupPolicy: Delete
+  privileges:
+    - "ALL PRIVILEGES"
+  host: "%"
+  database: "ghost"
+  table: "*"
+  grantOption: false
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Connection
+metadata:
+  name: ghost-connection
+  namespace: home
+  labels:
+    app.kubernetes.io/name: ghost
+spec:
+  mariaDbRef: { name: mariadb, namespace: sys-mariadb }
+  username: ghost-user
+  passwordSecretKeyRef:
+    name: ghost-user
+    key: PASSWORD
+  database: ghost
+  secretName: ghost-connection
+  serviceName: mariadb
+  secretTemplate:
+    key: dsn
+    passwordKey: database__connection__password
+    usernameKey: database__connection__user
+    databaseKey: database__connection__name
+    hostKey: database__connection__host
+  healthCheck:
+    interval: 30s
+    retryInterval: 3s
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ghost-user
+  namespace: home
+type: Opaque
+data:
+  PASSWORD: $GHOST_DB_USER_PASSWORD

@@ -1,0 +1,67 @@
+# Homelab: Networking
+
+repositories:
+  # Miscellaneous
+  - { name: bitnami, url: https://charts.bitnami.com/bitnami }
+  # Miscellaneous
+  - { name: jetstack, url: https://charts.jetstack.io }
+  # Service Mesh
+  - { name: kuma, url: https://kumahq.github.io/charts }
+  # Load Balancer
+  - { name: metallb, url: https://metallb.github.io/metallb }
+  # Ingress Controller
+  - { name: nginx, url: https://kubernetes.github.io/ingress-nginx }
+  # Mesh VPN
+  - { name: tailscale, url: https://pkgs.tailscale.com/helmcharts }
+
+releases:
+  - name: cert-manager
+    chart: jetstack/cert-manager
+    namespace: sys-certmanager
+    version: v1.18.2
+    set:
+      - { name: crds.enabled, value: true }
+      - { name: prometheus.enabled, value: true }
+
+  - name: externaldns
+    chart: bitnami/external-dns
+    namespace: sys-externaldns
+    version: 9.0.3
+    set:
+      - { name: image.tag, value: 9.0.3 }
+
+  - name: kuma
+    chart: kuma/kuma
+    namespace: sys-kuma
+    version: 2.12.4
+
+  - name: metallb
+    chart: metallb/metallb
+    namespace: sys-metallb
+    version: v0.15.2
+
+  - name: nginx
+    chart: nginx/ingress-nginx
+    namespace: sys-nginx
+    version: 4.14.0
+    set: [{ name: controller.service.loadBalancerClass, value: "tailscale" }]
+
+  - name: tailscale
+    chart: tailscale/tailscale-operator
+    namespace: sys-tailscale
+    version: 1.90.8
+    set:
+      - { name: operatorConfig.hostname, value: "$TAILSCALE_HOSTNAME" }
+      - { name: operatorConfig.defaultTags, values: ["tag:k8s-operator"] }
+      - { name: oauth.clientId, value: "$TAILSCALE_OAUTH_CLIENT_ID" }
+      - { name: oauth.clientSecret, value: "$TAILSCALE_OAUTH_CLIENT_SECRET" }
+
+      # ISSUE:
+      # Auth keys created with this client must have those exact tags, or tags owned by the client’s tags.
+      # Not doing so yields a fatal error.
+      # - { name: operatorConfig.defaultTags, values: ["tag:k8s-operator", "tag:$TS_OPERATOR_HOST"] }
+      # { level: "fatal", msg: "creating operator authkey: Status: 400, Message: \"requested tags [tag:k8s-operator tag:rancher-desktop] are invalid or not permitted\"" }
+      #
+      # SOURCE: https://www.reddit.com/r/Tailscale/comments/144d1ks/comment/jneu61u
+    setString:
+      - { name: apiServerProxyConfig.mode, value: "true" }

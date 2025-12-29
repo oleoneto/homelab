@@ -1,0 +1,126 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: &name mail
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: mail
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: &host mail-sandbox.llippi.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: *name, port: { name: *name } }
+  tls:
+    - hosts: [*host]
+      secretName: llippi-com
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: &name mail
+  namespace: home
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: mail
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  ports:
+    - name: "8025"
+      port: 8025
+      targetPort: 8025
+    - name: "1025"
+      port: 1025
+      targetPort: 1025
+  selector:
+    <<: *labels
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: &name mail
+  namespace: home
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: mail
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      <<: *labels
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 70%
+  template:
+    metadata:
+      labels:
+        <<: *labels
+    spec:
+      containers:
+        - name: mail
+          image: axllent/mailpit
+          envFrom:
+            - configMapRef:
+                name: mail
+          ports:
+            - containerPort: 8025
+              protocol: TCP
+            - containerPort: 1025
+              protocol: TCP
+          volumeMounts:
+            - mountPath: /data
+              name: *name
+      restartPolicy: Always
+      volumes:
+        - name: *name
+          persistentVolumeClaim: { claimName: *name }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: &name mail
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: mail
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: &name mail
+  namespace: home
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: mail
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+data:
+  MP_DATABASE: /data/mailpit.db
+  MP_MAX_MESSAGES: "5000"
+  MP_SMTP_AUTH_ACCEPT_ANY: "1"
+  MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+  MP_HIDE_DELETE_ALL_BUTTON: "1"
+  MP_TAGS_USERNAME: "1"
+  MP_ENABLE_PROMETHEUS: "0.0.0.0:9091"

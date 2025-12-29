@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: home
+  name: &name maybe
+spec:
+  selector:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: finances
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  ports: [{ name: *name, targetPort: http, port: 9330 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: home
+  name: &name maybe
+  labels:
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: finances
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: &host money.llippi.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: *name, port: { name: *name } }
+  tls:
+    - hosts: [*host]
+      secretName: llippi-com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: home
+  name: &name maybe
+  labels: &labels
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/stack: frontend
+    app.kubernetes.io/category: finances
+    app.kubernetes.io/env: live
+    app.kubernetes.io/visibility: private
+  annotations: &annotations {}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: *name
+      app.kubernetes.io/stack: frontend
+      app.kubernetes.io/category: finances
+      app.kubernetes.io/env: live
+      app.kubernetes.io/visibility: private
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 70%
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        <<: *labels
+      annotations:
+        <<: *annotations
+        app.kubernetes.io/image: &image ghcr.io/maybe-finance/maybe:0.4.3
+    spec:
+      hostname: maybe
+      serviceAccount: null
+      terminationGracePeriodSeconds: 30
+      affinity: {}
+      initContainers:
+        - name: migrations
+          image: *image
+          securityContext: { allowPrivilegeEscalation: false }
+          command: ["bin/rails"]
+          args: ["db:migrate"]
+          env:
+            - name: RAILS_ENV
+              value: production
+          envFrom:
+            - secretRef:
+                name: *name
+      containers:
+        - name: *name
+          image: *image
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, protocol: TCP, containerPort: 3000 }]
+          # readinessProbe: { httpGet: { path: /readyz, port: http } }
+          # livenessProbe: { httpGet: { path: /livez, port: http } }
+          envFrom:
+            # kubectl create secret generic *name --from-env-file=path/to/env
+            - secretRef:
+                name: *name
+                optional: false
+          env:
+            - name: SERVICE_NAME
+              value: *name
+            - name: HOST_IP
+              valueFrom: { fieldRef: { fieldPath: status.hostIP } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: POD_SERVICE_ACCOUNT
+              valueFrom: { fieldRef: { fieldPath: spec.serviceAccountName } }
+          resources:
+            # limits: { cpu: 100m, memory: 128Mi }
+            requests: { cpu: 40m, memory: 500Mi }
